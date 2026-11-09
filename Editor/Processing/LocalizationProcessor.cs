@@ -254,6 +254,7 @@ public static class LocalizationProcessor {
         LocalizationCategoryBaker.WriteCatalogue(categoryJson);
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
+        LocalizationFontAudit.BakeCoverage();
         Debug.Log("[Localization] Bake complete (including English)!");
     }
 }

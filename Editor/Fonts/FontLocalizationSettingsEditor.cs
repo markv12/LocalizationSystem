@@ -17,9 +17,9 @@ public class FontLocalizationSettingsEditor : Editor {
     public override void OnInspectorGUI() {
         serializedObject.Update();
 
-        DrawSettingGroup("Default / English Font Settings", _englishProp, ref _englishUiFoldout);
+        DrawSettingGroup("Primary Font Settings", _englishProp, ref _englishUiFoldout);
         EditorGUILayout.Space(14);
-        DrawSettingGroup("Fallback / Non-Latin Font Settings (Noto / Global)", _otherProp, ref _otherUiFoldout);
+        DrawSettingGroup("Alternate Font Settings", _otherProp, ref _otherUiFoldout);
 
         serializedObject.ApplyModifiedProperties();
     }

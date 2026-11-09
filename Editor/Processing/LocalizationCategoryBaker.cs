@@ -13,7 +13,12 @@ public class LocalizationCategoryBaker : AssetPostprocessor, IPreprocessBuildWit
     private static bool pending;
     public int callbackOrder => -100;
 
-    static LocalizationCategoryBaker() => ScheduleBake();
+    static LocalizationCategoryBaker() {
+        ScheduleBake();
+        EditorApplication.playModeStateChanged += state => {
+            if (state == PlayModeStateChange.ExitingEditMode) LocalizationFontAudit.BakeCoverage();
+        };
+    }
 
     private static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom) {
         if (imported.Concat(moved).Any(p => AssetDatabase.GetMainAssetTypeAtPath(p) == typeof(LocalizationMasterDatabase))) {
@@ -33,6 +38,7 @@ public class LocalizationCategoryBaker : AssetPostprocessor, IPreprocessBuildWit
 
     private static void BakeIfDatabaseExists() {
         if (AssetDatabase.FindAssets("t:LocalizationMasterDatabase").Length > 0) Bake();
+        else LocalizationFontAudit.BakeCoverage();
     }
 
     public static void Bake() {

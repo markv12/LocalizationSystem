@@ -16,12 +16,17 @@ public static class RTLHelper {
         }
     }
 
-    public static bool NeedsShaping(string value) => Localizer.IsRTL && !string.IsNullOrEmpty(value) && TextUtils.IsRTLInput(value);
+    public static bool NeedsShaping(string value) => NeedsShaping(value, Localizer.currentLanguage ?? Localizer.DEFAULT_LANGUAGE);
+
+    private static bool NeedsShaping(string value, string locale) =>
+        SteamLanguageList.IsRTL(locale) && !string.IsNullOrEmpty(value) && TextUtils.IsRTLInput(value);
 
     // Reorders and joins Arabic glyphs into their presentation forms. UI Toolkit has no
     // isRightToLeftText equivalent, so its text must be pre-shaped through here instead.
-    public static string Shape(string value) {
-        if (!NeedsShaping(value)) return value;
+    public static string Shape(string value) => Shape(value, Localizer.currentLanguage ?? Localizer.DEFAULT_LANGUAGE);
+
+    public static string Shape(string value, string locale) {
+        if (!NeedsShaping(value, locale ?? Localizer.DEFAULT_LANGUAGE)) return value;
         _outputBuilder.Clear();
         RTLSupport.FixRTL(value, _outputBuilder);
         _outputBuilder.Reverse();

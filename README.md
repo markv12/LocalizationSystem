@@ -133,6 +133,21 @@ Unity regression checks, including an optional check against a real event export
 
 ## Rebuilding Localization Fonts
 
+Use **Tools → Localization → Audit Primary Font Coverage** after baking the language
+assets. The Console reports the selected font set and coverage for each distinct
+primary TMP and UI Toolkit font. It checks baked translations, English fallbacks for
+missing keys, and language display names. It separates glyphs that need a static atlas
+rebuild from glyphs absent from the source font. Dynamic fonts can load source glyphs
+on demand. The summary groups locales by coverage and flags common punctuation gaps
+with suggested alternatives and the affected localization keys. Suggestions require
+editorial review. The audit reads the assets and prints a report.
+
+The package bakes a coverage result into **Font Localization Settings** when language
+assets are baked and before Play Mode or a player build. For each locale it selects the
+primary set when every configured primary font can draw the shipped text. A coverage gap
+selects the alternate set. Dynamic fonts are checked against their source font. Locales
+without a baked result use the built-in character lists.
+
 When new characters are introduced:
 1. In `LocalizationMasterDatabase`, click **Rebuild Localization Font**.
 2. The tool extracts all characters in use across all languages, merges the necessary Noto font subsets, and bakes the SDF font asset automatically.

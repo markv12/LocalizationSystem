@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+#if UNITY_EDITOR
+using System.Linq;
+#endif
 using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
@@ -11,6 +14,24 @@ public class FontLocalizationSettings : ScriptableObject {
     public FontLocalizationSetting english;
     [FormerlySerializedAs("latinExtended")]
     public FontLocalizationSetting other;
+
+    [Serializable]
+    private struct LocaleCoverage {
+        public string locale;
+        public bool supported;
+    }
+
+    [SerializeField, HideInInspector]
+    private LocaleCoverage[] primaryFontCoverage = Array.Empty<LocaleCoverage>();
+
+#if UNITY_EDITOR
+    public bool UpdateBakedCoverage(IEnumerable<KeyValuePair<string, bool>> coverage) {
+        var next = coverage.Select(entry => new LocaleCoverage { locale = entry.Key, supported = entry.Value }).ToArray();
+        if ((primaryFontCoverage ?? Array.Empty<LocaleCoverage>()).SequenceEqual(next)) return false;
+        primaryFontCoverage = next;
+        return true;
+    }
+#endif
 
     private static FontLocalizationSettings instance;
 
@@ -150,21 +171,19 @@ public class FontLocalizationSettings : ScriptableObject {
     public FontLocalizationSetting SettingForLanguage(string sl) {
         if (string.IsNullOrEmpty(sl)) sl = Localizer.DEFAULT_LANGUAGE;
 
-        if (sl.Equals(Localizer.DEFAULT_LANGUAGE, StringComparison.OrdinalIgnoreCase)) {
+        foreach (var entry in primaryFontCoverage ?? Array.Empty<LocaleCoverage>()) {
+            if (string.Equals(sl, entry.locale, StringComparison.OrdinalIgnoreCase)) {
+                if (entry.supported) return english;
+                return other.FontAsset != null || other.uiToolkitFont != null ? other : english;
+            }
+        }
+
+        // Projects without baked coverage still use the built-in character sets.
+        if (sl.Equals(Localizer.DEFAULT_LANGUAGE, StringComparison.OrdinalIgnoreCase) ||
+            FontSupportsLanguage(english.FontAsset, sl)) {
             return english;
         }
 
-        // Complex and Asian scripts (Arabic, Thai, CJK) always route directly to Noto / other font
-        if (SteamLanguageList.IsComplexOrAsianScript(sl)) {
-            return other.FontAsset != null ? other : english;
-        }
-
-        // If English font asset exists and contains all required glyphs for this language, use it!
-        if (english.FontAsset != null && FontSupportsLanguage(english.FontAsset, sl)) {
-            return english;
-        }
-
-        // Fallback to other (Noto / global font)
         return other.FontAsset != null ? other : english;
     }
 }
