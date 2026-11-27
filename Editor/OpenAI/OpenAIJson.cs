@@ -117,9 +117,9 @@ public static class OpenAIJson {
     }
     [Serializable] public class RequestCounts { public int total; public int completed; public int failed; }
     [Serializable] public class Errors { public Error[] data; }
-    [Serializable] public class Error { public string message; }
+    [Serializable] public class Error { public string code; public string message; }
     [Serializable] public class BatchResult { public string custom_id; public Response response; public Error error; }
-    [Serializable] public class Response { public int status_code; public ResponseBody body; }
+    [Serializable] public class Response { public int status_code; public string request_id; public ResponseBody body; }
     [Serializable] public class ResponseBody { public Choice[] choices; public Error error; }
     [Serializable] public class Choice { public string finish_reason; public Message message; }
     [Serializable] public class Translations { public Translation[] translations; }
@@ -267,6 +267,7 @@ public static class OpenAIJson {
         if (duplicate) result.response = Deserialize<Response>(response.Json);
         var status = response.Field("status_code", out duplicate);
         if (duplicate) result.response.status_code = Deserialize<IntValue>("{\"value\":" + status.Json + "}").value;
+        result.response.request_id = LastString(response, "request_id", result.response.request_id);
         var body = response.Field("body", out duplicate);
         if (!body.IsObject) { result.response.body = null; return result; }
         if (duplicate) result.response.body = Deserialize<ResponseBody>(body.Json);
@@ -295,7 +296,10 @@ public static class OpenAIJson {
 
     private static Error ReadError(JsonValue value, bool fallbackToJson = false) {
         if (!value.IsObject) return null;
-        return new Error { message = ReadString(value.Field("message")) ?? (fallbackToJson ? value.Json : null) };
+        return new Error {
+            code = ReadString(value.Field("code")),
+            message = ReadString(value.Field("message")) ?? (fallbackToJson ? value.Json : null)
+        };
     }
 
     private static string ReadString(JsonValue value) {

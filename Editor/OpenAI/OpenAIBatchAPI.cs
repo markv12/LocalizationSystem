@@ -207,12 +207,21 @@ public static class OpenAIBatchAPI {
             try {
                 var result = OpenAIJson.ReadBatchResult(line);
                 if (OpenAITranslationModels.TryReadText(result, out _, out string error)) continue;
-                string httpStatus = result.response != null ? $", HTTP {result.response.status_code}" : "";
-                Debug.LogError($"{logPrefix} Request failed ({result.custom_id}{httpStatus}): {error}");
+                Debug.LogError($"{logPrefix} Request failed ({DescribeRequest(result)}). {error}");
             } catch (Exception e) {
-                Debug.LogError($"{logPrefix} Malformed batch error line: {e.Message}");
+                Debug.LogError($"{logPrefix} Could not read a line from OpenAI's batch error file. Review the batch in the OpenAI dashboard for the original diagnostic.\n{e.Message}");
             }
         }
+    }
+
+    internal static string DescribeRequest(OpenAIJson.BatchResult result) {
+        var response = result.response;
+        string details = string.IsNullOrEmpty(result.custom_id) ? "unknown request" : result.custom_id;
+        if (response?.status_code > 0) details += $", HTTP {response.status_code}";
+        if (!string.IsNullOrEmpty(response?.request_id)) details += $", OpenAI request ID {response.request_id}";
+        string code = (result.error ?? response?.body?.error)?.code;
+        if (!string.IsNullOrEmpty(code)) details += $", error code {code}";
+        return details;
     }
 
     public static async Task<string> DownloadFileContentAsync(string apiKey, string fileId) {

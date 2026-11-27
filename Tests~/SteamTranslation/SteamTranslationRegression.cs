@@ -15,6 +15,11 @@ public static partial class Localizer {
     public static string Format(string key, params object[] args) => throw new NotSupportedException("Text lookup is not included in this harness.");
 }
 
+internal static class LocalizationFontAudit {
+    // Font coverage is outside the isolated translation and category harness.
+    internal static void BakeCoverage() { }
+}
+
 public static class SteamTranslationRegression {
     private static int _assertions;
     private static void Check(bool condition, string message) {
@@ -40,7 +45,7 @@ public static class SteamTranslationRegression {
     public static async void Run() {
         string report = Path.Combine(Path.GetDirectoryName(Application.dataPath), "result.txt");
         try {
-            DatabaseLifecycle(); RoundTrips(); StoreTranslationScope(); Validation(); RequestsAndSnapshots(); SharedRequests(); MergeResults(); BatchErrorLogging(); BatchSubmission(); BatchDownloads(); SettingsPersistence();
+            DatabaseLifecycle(); RoundTrips(); StoreTranslationScope(); Validation(); RequestsAndSnapshots(); SharedRequests(); ModelPicker(); MergeResults(); BatchErrorLogging(); BatchSubmission(); BatchDownloads(); SettingsPersistence();
             string[] args = Environment.GetCommandLineArgs();
             int fileArg = Array.IndexOf(args, "-steamEventCsv");
             if (fileArg >= 0) RealExport(args[fileArg + 1]);
@@ -222,7 +227,7 @@ public static class SteamTranslationRegression {
 
     private static void SharedRequests() {
         var database = Database();
-        database.OpenAIModel = "gpt-6.1-terra";
+        database.OpenAIModel = "gpt-6.2-sol";
         database.Effort = ReasoningEffort.High;
         database.MaxCompletionTokens = 12345;
         database.TargetLanguages = new List<string> { "german", "japanese" };
@@ -266,6 +271,30 @@ public static class SteamTranslationRegression {
         var remaining = BatchHandler.BuildRequests(database, database.TargetLanguages, out _);
         Check(remaining.Count == 1 && remaining[0].CustomId.StartsWith("japanese|"), "Regular translation follows the same language edits.");
         UnityEngine.Object.DestroyImmediate(database);
+    }
+
+    private static void ModelPicker() {
+        var models = new HashSet<string>(OpenAITranslationModels.ModelIds, StringComparer.Ordinal);
+        foreach (string model in new[] { "gpt-6.2-astra", "gpt-6.2-sol" }) {
+            Check(models.Contains(model), "Offer " + model + " in the model picker.");
+            var request = OpenAITranslationModels.CreateRequest("title|german", model, ReasoningEffort.Max, "Translate.", "Hello", maxCompletionTokens: 128000);
+            var body = OpenAIJson.ReadObject<RequestView>(request.Json).body;
+            Check(body.model == model && body.reasoning_effort == "max" && body.max_completion_tokens == 128000,
+                "Serialize the supported reasoning effort and output budget for " + model + ".");
+            bool rejected = false;
+            try {
+                OpenAITranslationModels.CreateRequest("title|german", model, ReasoningEffort.None, "Translate.", "Hello");
+            } catch (ArgumentException e) {
+                rejected = e.Message.Contains("does not support reasoning effort 'none'");
+            }
+            Check(rejected, "Reject reasoning effort 'none' for " + model + ".");
+        }
+        foreach (string model in new[] { "gpt-4o", "gpt-4o-mini" }) {
+            Check(!models.Contains(model), "Hide the deprecated model " + model + " from the picker.");
+            var request = OpenAITranslationModels.CreateRequest("title|german", model, ReasoningEffort.Low, "Translate.", "Hello");
+            var body = OpenAIJson.ReadObject<RequestView>(request.Json).body;
+            Check(body.model == model && string.IsNullOrEmpty(body.reasoning_effort), "Honor a saved configuration using " + model + ".");
+        }
     }
 
     [Serializable] private class RequestView { public BodyView body; }
@@ -316,10 +345,10 @@ public static class SteamTranslationRegression {
         Application.LogCallback onLog = (message, stackTrace, type) => {
             if (type == LogType.Error) errors.Add(message);
         };
-        string serverError = ",\"response\":{\"status_code\":500,\"body\":{\"error\":{\"message\":\"The server had an error while processing your request.\"}}},\"error\":null}";
-        string content = "{\"custom_id\":\"title|russian\"" + serverError + "\r\nnot json\r\n"
-            + "{\"custom_id\":\"title|vietnamese\"" + serverError + "\n"
-            + "{\"custom_id\":\"body|german\",\"response\":null,\"error\":{\"message\":\"Batch request expired.\"}}\n"
+        string serverError = ",\"body\":{\"error\":{\"code\":\"server_error\",\"message\":\"The server had an error while processing your request.\"}}},\"error\":null}";
+        string content = "{\"custom_id\":\"title|russian\",\"response\":{\"status_code\":500,\"request_id\":\"req_test\"" + serverError + "\r\nnot json\r\n"
+            + "{\"custom_id\":\"title|vietnamese\",\"response\":{\"status_code\":500" + serverError + "\n"
+            + "{\"custom_id\":\"body|german\",\"response\":null,\"error\":{\"code\":\"batch_expired\",\"message\":\"Batch request expired.\"}}\n"
             + Result("title|german", "Hallo");
         Application.logMessageReceived += onLog;
         try {
@@ -328,10 +357,21 @@ public static class SteamTranslationRegression {
             Application.logMessageReceived -= onLog;
         }
         Check(errors.Count == 4, "Log each failed request and malformed line as an error; ignore successful responses.");
-        Check(errors.Any(e => e.Contains("title|russian, HTTP 500") && e.Contains("The server had an error")), "Log Russian HTTP failure with request ID and server message.");
-        Check(errors.Any(e => e.Contains("title|vietnamese, HTTP 500") && e.Contains("The server had an error")), "Continue logging Vietnamese failure after malformed error line.");
-        Check(errors.Any(e => e.Contains("body|german") && e.Contains("Batch request expired.")), "Log top-level batch errors without HTTP responses.");
+        Check(errors.Any(e => e.Contains("title|russian, HTTP 500, OpenAI request ID req_test, error code server_error")
+            && e.Contains("server-side error") && e.Contains("with the same settings") && e.Contains("The server had an error")),
+            "Log the server failure with its OpenAI request ID, original message, and retry guidance.");
+        Check(errors.Any(e => e.Contains("title|vietnamese, HTTP 500") && e.Contains("The server had an error") && !e.Contains("OpenAI request ID req_test")),
+            "Continue logging after a malformed line and only show a request ID when it exists.");
+        Check(errors.Any(e => e.Contains("body|german, error code batch_expired") && e.Contains("new batch") && e.Contains("Batch request expired.")),
+            "Explain expiration and resubmission even without an HTTP response.");
         Check(errors.All(e => e.StartsWith("[Steam Translation] Batch test-batch:", StringComparison.Ordinal)), "Identify the batch in every logged error.");
+
+        Check(!OpenAITranslationModels.TryReadText(OpenAIJson.ReadBatchResult(Result("title|german", "Partial", "length")),
+            out _, out string lengthError) && lengthError.Contains("Max Completion Tokens"),
+            "Give token-budget guidance for truncated completions.");
+        Check(!OpenAITranslationModels.TryReadText(OpenAIJson.ReadBatchResult(Result("title|german", "", "content_filter")),
+            out _, out string filterError) && filterError.Contains("content filter") && !filterError.Contains("Max Completion Tokens"),
+            "Give content-filter guidance without suggesting token-budget changes.");
     }
 
     private static void BatchSubmission() {

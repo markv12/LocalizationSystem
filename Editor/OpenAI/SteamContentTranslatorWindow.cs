@@ -173,37 +173,51 @@ public class SteamContentTranslatorWindow : EditorWindow {
             var apiKey = OpenAIBatchAPI.GetApiKey();
             if (string.IsNullOrEmpty(apiKey)) throw new InvalidOperationException("OPENAI_API_KEY missing in .env");
             var status = await OpenAIBatchAPI.CheckBatchStatusAsync(apiKey, _batchId);
-            if (status == null) { _status = "Error: Batch not found."; return; }
+            if (status == null) {
+                _status = "Could not retrieve the batch status. Check the Batch ID and the OpenAI error in the Console before using Check/Process Batch again.";
+                return;
+            }
             var results = await OpenAIBatchAPI.DownloadBatchResultsAsync(apiKey, status, $"[Steam Translation] Batch {_batchId}:", () => {
                 _status = "Downloading results...";
                 Repaint();
             });
             if (!status.IsTerminal) {
                 _status = status.Errors != null && status.Errors.Count > 0
-                    ? $"Batch {status.Status}: {string.Join("; ", status.Errors)}" : $"Batch status: {status.Status}";
+                    ? $"Batch {status.Status}. {string.Join("\n", status.Errors)}"
+                    : $"Batch {status.Status}. Use Check/Process Batch again after it finishes.";
                 return;
             }
+            string summary = $"Batch {status.Status}. OpenAI returned {status.Completed} successful results out of {status.Total} requests and reported {status.Failed} failures.";
             if (string.IsNullOrEmpty(status.OutputFileId)) {
-                _status = $"Batch {status.Status}: no successful output. Failed: {status.Failed}.";
+                _status = $"{summary}\nNo output file was available. Review the Console, then use Submit Batch with the current CSV to resubmit missing translations.";
                 return;
             }
-            if (!results.CanProcess) throw new InvalidOperationException("Result download failed; see Console.");
+            if (!results.CanProcess) {
+                _status = $"{summary}\nCould not download the output file. See the Console and use Check/Process Batch again to retry the download.";
+                return;
+            }
             var document = new SteamContentCsv(CSVParser.LoadFromPath(sourcePath), _contentType);
             int imported = MergeResults(document, results.Content);
-            if (imported == 0) { _status = $"Batch {status.Status}: no new valid translations. Failed: {status.Failed}. See Console for skipped responses."; return; }
+            if (imported == 0) {
+                _status = $"{summary}\nNo new translations were added. Review any skipped results in the Console before resubmitting missing translations.";
+                return;
+            }
             string outputPath = EditorUtility.SaveFilePanel("Save translated Steam CSV", Path.GetDirectoryName(sourcePath), Path.GetFileNameWithoutExtension(sourcePath) + "_translated", "csv");
             if (string.IsNullOrEmpty(outputPath)) { _status = "Export cancelled. Process the batch again to export its results."; return; }
             if (string.Equals(Path.GetFullPath(outputPath), sourcePath, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Choose a different output filename to preserve the source CSV.");
             File.WriteAllText(outputPath, CSVParser.WriteToString(document.Export(), CSVParser.Delimiter.Comma), new UTF8Encoding(true));
             AssetDatabase.Refresh();
-            _status = $"Batch {status.Status}: exported {imported} translations, failed {status.Failed}. Saved to {outputPath}. See Console for skipped responses.";
+            _status = $"{summary}\nExported {imported} translations to {outputPath}";
+            if (status.Failed > 0 || status.Completed > imported || status.Status != "completed")
+                _status += "\nReview the Console for any failed or skipped results. To retry missing translations, select this exported CSV and use Submit Batch.";
         } catch (Exception e) { _status = $"Error: {e.Message}"; }
         finally { _isProcessing = false; Repaint(); }
     }
 
     private int MergeResults(SteamContentCsv document, string jsonContent) {
         int imported = 0;
+        string prefix = $"[Steam Translation] Batch {_batchId}";
         var allowed = new HashSet<string>(SteamContentTranslation.GetPendingTranslations(document, _database)
             .Select(item => item.Key + "|" + item.Language), StringComparer.Ordinal);
         foreach (string line in jsonContent.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)) {
@@ -211,33 +225,33 @@ public class SteamContentTranslatorWindow : EditorWindow {
                 var result = OpenAIJson.ReadBatchResult(line);
                 string id = result.custom_id;
                 if (!OpenAITranslationModels.TryReadText(result, out string translation, out string error)) {
-                    Debug.LogWarning($"[Steam Translation] Skipped {id}: {error}");
+                    Debug.LogWarning($"{prefix} skipped ({OpenAIBatchAPI.DescribeRequest(result)}). {error}");
                     continue;
                 }
                 string[] parts = (id ?? "").Split('|');
                 if (parts.Length != 2 || !document.Entries.TryGetValue(parts[0], out var languages) || !languages.TryGetValue("english", out string source)) {
-                    Debug.LogWarning($"[Steam Translation] Unexpected result ID: {id}.");
+                    Debug.LogWarning($"{prefix} skipped ({id}). The request does not match an English source row. Check that the batch matches this CSV.");
                     continue;
                 }
                 if (!allowed.Contains(parts[0] + "|" + SteamContentCsv.NormalizeLanguage(parts[1]))) {
-                    Debug.LogWarning($"[Steam Translation] Skipped {id}: field/language is outside the CSV translation scope or already translated.");
+                    Debug.LogWarning($"{prefix} skipped ({id}). The field and language are outside the selected translation scope or the CSV already has a translation.");
                     continue;
                 }
                 if (_hasDocumentSnapshot && _submittedBatchId == _batchId && !string.IsNullOrEmpty(_batchId)) {
                     var snapshot = _submittedSources.Find(s => s.Key == id);
                     string hash = SteamContentTranslation.SourceHash(document, source, _database, _eventNotes);
                     if (snapshot == null || snapshot.Hash != hash) {
-                        Debug.LogWarning($"[Steam Translation] Skipped stale or unexpected source: {id}.");
+                        Debug.LogWarning($"{prefix} skipped ({id}). The source or translation guidance differs from the submission, or the request is missing from the submission snapshot. Submit the current CSV to translate any missing entries.");
                         continue;
                     }
                 }
                 if (!_database.PreservesProtectedNames(source, translation, out error) ||
                     !document.TryAddTranslation(parts[0], parts[1], translation, out error)) {
-                    Debug.LogWarning($"[Steam Translation] Skipped {id}: {error}");
+                    Debug.LogWarning($"{prefix} skipped ({id}). {error} Retry the affected translation or correct it manually before importing into Steam.");
                     continue;
                 }
                 imported++;
-            } catch (Exception e) { Debug.LogWarning($"[Steam Translation] Malformed result line: {e.Message}"); }
+            } catch (Exception e) { Debug.LogWarning($"{prefix} could not read an output line. Review the batch in the OpenAI dashboard if a translation is still missing.\n{e.Message}"); }
         }
         return imported;
     }
