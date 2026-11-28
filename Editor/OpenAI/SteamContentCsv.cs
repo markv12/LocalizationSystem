@@ -82,7 +82,13 @@ public sealed class SteamContentCsv {
             error = "Existing translation preserved.";
             return false;
         }
-        if (!PreservesFormatting(source, text, out error)) return false;
+        if (!PreservesFormatting(source, text, out error)) {
+            if (ContentType != SteamContentType.Event || key != "body" || error != ChangedTags || !text.Contains("[p>")) return false;
+            // A batch response can close a BBCode paragraph opener with an HTML bracket.
+            string repaired = text.Replace("[p>", "[p]");
+            if (!PreservesFormatting(source, repaired, out error)) return false;
+            text = repaired;
+        }
         languages[language] = text;
         return true;
     }
@@ -106,6 +112,7 @@ public sealed class SteamContentCsv {
         return output;
     }
 
+    private const string ChangedTags = "Changed BBCode tags or tag order.";
     private static readonly Regex Tags = new Regex(@"\[[^\]\r\n]+\]");
     private static readonly Regex Urls = new Regex(@"(?:https?://|\{STEAM_CLAN_IMAGE\}/)[^\s\[\]<>""']+", RegexOptions.IgnoreCase);
 
@@ -114,7 +121,7 @@ public sealed class SteamContentCsv {
         if (string.IsNullOrWhiteSpace(translation)) error = "Empty translation.";
         else if (!OpenAITranslationModels.PreservesPlaceholders(source, translation)) error = "Changed placeholders.";
         else if (!Tags.Matches(source).Cast<Match>().Select(m => m.Value)
-            .SequenceEqual(Tags.Matches(translation).Cast<Match>().Select(m => m.Value))) error = "Changed BBCode tags or tag order.";
+            .SequenceEqual(Tags.Matches(translation).Cast<Match>().Select(m => m.Value))) error = ChangedTags;
         else if (!Urls.Matches(source).Cast<Match>().Select(m => m.Value).OrderBy(s => s, StringComparer.Ordinal)
             .SequenceEqual(Urls.Matches(translation).Cast<Match>().Select(m => m.Value).OrderBy(s => s, StringComparer.Ordinal))) error = "Changed URLs or image references.";
         return error == null;

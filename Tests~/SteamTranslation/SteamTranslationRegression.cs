@@ -181,6 +181,14 @@ public static class SteamTranslationRegression {
         Check(!SteamContentCsv.PreservesFormatting("Go https://example.com/a", "Gehe https://example.com/b", out _), "Reject URL changes.");
         Check(!SteamContentCsv.PreservesFormatting("Hello {player}", "Hallo {spieler}", out _), "Reject changed placeholders.");
         Check(SteamContentCsv.PreservesFormatting("Visit https://example.com/a {player}", "Besuche https://example.com/a {player}", out _), "Accept preserved URL and placeholder.");
+        var eventBody = Event("field,language,value\nbody,english,[p]Hello[/p][p]Visit https://example.com/a {player}[/p]");
+        Check(eventBody.TryAddTranslation("body", "indonesian", "[p>Halo[/p][p]Kunjungi https://example.com/a {player}[/p]", out _)
+            && eventBody.Entries["body"]["indonesian"] == "[p]Halo[/p][p]Kunjungi https://example.com/a {player}[/p]",
+            "Repair a malformed event paragraph opener before storing it.");
+        Check(!eventBody.TryAddTranslation("body", "german", "[p>Hallo[/p][p]Besuche https://example.com/b {player}[/p]", out _),
+            "Reject a repaired body with a changed URL.");
+        Check(!eventBody.TryAddTranslation("body", "danish", "[p>Hej[/p][i]Besog https://example.com/a {player}[/i]", out _),
+            "Reject a repaired body when its remaining tags differ.");
         var database = Database();
         Check(!database.PreservesProtectedNames("Different Strokes", "Andere Striche", out _), "Reject changed name.");
         Check(database.PreservesProtectedNames("Play 10 Second Mixtape", "Spiele 10 Second Mixtape", out _), "Preserve title automatically.");
