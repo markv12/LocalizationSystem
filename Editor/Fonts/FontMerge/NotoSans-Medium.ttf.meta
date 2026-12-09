@@ -10,8 +10,7 @@ TrueTypeFontImporter:
   includeFontData: 1
   fontNames:
   - Noto Sans
-  fallbackFontReferences:
-  - {fileID: 12800000, guid: 0ca07824618c46b4a50a20e3d877bd18, type: 3}
+  fallbackFontReferences: []
   customCharacters: 
   fontRenderingMode: 0
   ascentCalculationMode: 1
