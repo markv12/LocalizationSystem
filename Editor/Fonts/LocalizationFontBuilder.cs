@@ -30,6 +30,7 @@ public static class LocalizationFontBuilder {
 
     private const int PointSize = 28;
     private const int Padding = 9;
+    private const GlyphRenderMode BakeRenderMode = GlyphRenderMode.SDF32;
     private static readonly Vector2Int[] CandidateAtlasSizes = {
         new Vector2Int(1024, 1024),
         new Vector2Int(1024, 2048),
@@ -344,6 +345,7 @@ public static class LocalizationFontBuilder {
         foreach (Vector2Int size in CandidateAtlasSizes) {
             TMP_FontAsset tempAsset = null;
             try {
+                // Probe packing bounds with fast SDFAA; final bakes use BakeRenderMode (SDF32).
                 tempAsset = TMP_FontAsset.CreateFontAsset(
                     source, PointSize, Padding, GlyphRenderMode.SDFAA, size.x, size.y, AtlasPopulationMode.Dynamic, false);
                 if (tempAsset == null) continue;
@@ -397,7 +399,7 @@ public static class LocalizationFontBuilder {
     private static TextCoreFontAsset BakeUiFont(Font source, string characters, Vector2Int atlasSize) {
         TextCoreFontAsset asset = AssetDatabase.LoadAssetAtPath<TextCoreFontAsset>(UiFontPath);
         if (asset == null) {
-            asset = TextCoreFontAsset.CreateFontAsset(source, PointSize, Padding, GlyphRenderMode.SDFAA,
+            asset = TextCoreFontAsset.CreateFontAsset(source, PointSize, Padding, BakeRenderMode,
                 atlasSize.x, atlasSize.y, TextCoreAtlasMode.Dynamic, false);
             if (asset == null) {
                 Debug.LogError($"[Localization] Could not create {UiFontPath}.");
@@ -421,7 +423,7 @@ public static class LocalizationFontBuilder {
     private static TMP_FontAsset BakeTmpFont(Font source, string characters, Vector2Int atlasSize) {
         TMP_FontAsset asset = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(TmpFontPath);
         if (asset == null) {
-            asset = TMP_FontAsset.CreateFontAsset(source, PointSize, Padding, GlyphRenderMode.SDFAA,
+            asset = TMP_FontAsset.CreateFontAsset(source, PointSize, Padding, BakeRenderMode,
                 atlasSize.x, atlasSize.y, AtlasPopulationMode.Dynamic, false);
             if (asset == null) {
                 Debug.LogError($"[Localization] Could not create {TmpFontPath}.");
@@ -448,7 +450,7 @@ public static class LocalizationFontBuilder {
             atlasHeight = atlasSize.y,
             characterSetSelectionMode = 7,
             characterSequence = characters,
-            renderMode = (int)GlyphRenderMode.SDFAA,
+            renderMode = (int)BakeRenderMode,
             includeFontFeatures = false,
         };
         asset.ReadFontAssetDefinition();
@@ -489,7 +491,7 @@ public static class LocalizationFontBuilder {
         SetField(asset, "m_AtlasWidth", atlasSize.x);
         SetField(asset, "m_AtlasHeight", atlasSize.y);
         SetField(asset, "m_AtlasPadding", Padding);
-        SetField(asset, "m_AtlasRenderMode", GlyphRenderMode.SDFAA);
+        SetField(asset, "m_AtlasRenderMode", BakeRenderMode);
         SetField(asset, "m_IsMultiAtlasTexturesEnabled", false);
         SetField(asset, "m_GetFontFeatures", false);
         SetField(asset, "m_ClearDynamicDataOnBuild", false);
